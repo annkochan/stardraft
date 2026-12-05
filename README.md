@@ -48,7 +48,6 @@ no network, no build step, no external assets. Keyboard + mouse.
   (`bun main.ts` or `node main.ts` writes `dossier.json`)
 - `app/` — the playable game (`index.html`, `game.js`, `style.css`),
   vanilla Canvas 2D, zero dependencies
-- `vendor/makefun-frontend.ts` — copied from the kit, unchanged
 - `serve.ts` — tiny local static server for `app/` (`node serve.ts`)
 - `shots.json` — screenshot specifications
 - `dossier.json` — generated submission dossier
