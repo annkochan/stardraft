@@ -46,13 +46,14 @@ no network, no build step, no external assets. Keyboard + mouse.
 - `main.ts` — program/v1 entry point: the sector chart data, game
   rules and validation, and the hand-in program (`node main.ts`
   copies `app/` and `screenshots/` to the output directory and
-  writes `dossier.json` there with the vendored library)
+  writes its own `dossier.json` there; it never writes beside
+  itself and always finishes with exit code 0)
 - `app/` — the playable game (`index.html`, `game.js`, `style.css`),
   vanilla Canvas 2D, zero dependencies
-- `vendor/makefun-frontend.ts` — the make.fun dossier library,
-  copied from the kit unchanged and imported by `main.ts`
 - `serve.ts` — tiny local static server for `app/` (`node serve.ts`)
 - `shots.json` — screenshot specifications
+- `dossier.json` — the entry's dossier (also regenerated into the
+  output directory on every run of `main.ts`)
 - `screenshots/` — gameplay screenshots (4, first is the cover)
 
 ## License
