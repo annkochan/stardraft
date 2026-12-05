@@ -5,18 +5,28 @@
  *
  * program/v1 entry point.
  *
- * This file is the game's design core and dossier generator:
+ * This file is the game's design core and its hand-in program:
  *  - it defines the sector chart (every planet, point of interest,
  *    resource yield and discovery text used by the playable game),
  *  - it validates that chart (unique ids, reachable star cores,
- *    screenshot requirements present in the data model),
- *  - and when executed (`bun main.ts` or `node main.ts`) it writes
- *    dossier.json, the submission dossier for the game.
+ *    enough discoveries to reach the goal),
+ *  - and when executed (`node main.ts`) it hands the entry in: it
+ *    copies app/ and screenshots/ from beside this file to the
+ *    output directory (/output, or $MAKEFUN_OUTPUT_DIR outside the
+ *    grader's container) and writes dossier.json there with the
+ *    vendored make.fun library, byte for byte what the scorer
+ *    writes. It never writes beside itself, so it runs the same in
+ *    a read-only checkout.
  *
  * The playable browser game lives in app/ (index.html + game.js +
  * style.css) and is fully static: it runs offline from local files
  * with keyboard and mouse, and uses no external assets.
  */
+
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildDossier } from "./vendor/makefun-frontend.ts";
 
 // ------------------------------------------------------------------
 // Sector chart data — the single source of truth for the game world
@@ -220,24 +230,8 @@ export const CONTROLS = [
 ] as const;
 
 // ------------------------------------------------------------------
-// Validation + dossier generation (added in a later revision)
+// Validation + hand-in (added in a later revision)
 // ------------------------------------------------------------------
-
-export interface Dossier {
-  title: string;
-  bounty: string;
-  genre: string;
-  pitch: string;
-  howToPlay: string[];
-  screenshotChecklist: Record<string, string>;
-  world: typeof WORLD;
-  homeStation: typeof HOME_STATION;
-  pointsOfInterest: number;
-  landableWorlds: number;
-  starCoreSites: string[];
-  rules: typeof RULES;
-  validation: string[];
-}
 
 export function validateChart(): string[] {
   const problems: string[] = [];
@@ -256,52 +250,44 @@ export function validateChart(): string[] {
   return problems;
 }
 
-export function buildDossier(): Dossier {
-  return {
-    title: "STARDRAFT — Chart the Veil",
-    bounty: "https://make.fun/bounty/best-space-exploration-game-20261204-1200",
-    genre: "Space exploration / cartography survey",
-    pitch:
-      "Pilot a survey ship across an uncharted sector drawn like a vintage astronomical atlas. " +
-      "Scan for signals, land rovers on patterned worlds, recover 3 Star Cores, and let every " +
-      "discovery draw a new constellation line on your chart before returning home.",
-    howToPlay: CONTROLS.map((c) => `${c.input}: ${c.action}`),
-    screenshotChecklist: {
-      shipOrRover: "Survey ship (and rover on surfaces) centred in the play view, labelled",
-      destination: "Aurelia Prime, a ringed planet, labelled with a Star Core / survey callout",
-      resources: "Top HUD bar shows Fuel, Energy, Hull, Samples, Data, Credits, Star Cores as numbers",
-      discoveryLog: "Discovery Journal panel on the right with stamped, dated entries",
-    },
-    world: WORLD,
-    homeStation: HOME_STATION,
-    pointsOfInterest: SECTOR_CHART.length,
-    landableWorlds: SECTOR_CHART.filter((p) => p.landable).length,
-    starCoreSites: SECTOR_CHART.filter((p) => p.hasStarCore).map((p) => p.name),
-    rules: RULES,
-    validation: validateChart(),
-  };
+// ------------------------------------------------------------------
+// Hand-in: validate the chart, then copy app/ and screenshots/ to
+// the output directory and write the scorer's dossier.json there.
+// Runs on plain `node main.ts` (Node 22, standard library only) and
+// never writes beside this file, so a read-only checkout is fine.
+// ------------------------------------------------------------------
+
+const problems = validateChart();
+if (problems.length > 0) {
+  console.error("Chart validation failed:", problems.join("; "));
+  process.exit(1);
 }
 
-// Execute when run directly (Node >= 22 with type stripping, or Bun):
-// writes dossier.json next to this file and prints a one-line summary.
-const isDirectRun =
-  typeof process !== "undefined" &&
-  !!process.argv?.[1] &&
-  /main\.ts$/.test(process.argv[1]);
+const here = fileURLToPath(new URL(".", import.meta.url));
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
-if (isDirectRun) {
-  const dossier = buildDossier();
-  if (dossier.validation.length > 0) {
-    console.error("Chart validation failed:", dossier.validation.join("; "));
-    process.exit(1);
-  }
-  const { writeFileSync } = await import("node:fs");
-  const { dirname } = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
-  const out = `${dirname(fileURLToPath(import.meta.url))}/dossier.json`;
-  writeFileSync(out, JSON.stringify(dossier, null, 2) + "\n");
-  console.log(
-    `STARDRAFT dossier written: ${dossier.pointsOfInterest} POIs, ` +
-      `${dossier.landableWorlds} landable worlds, cores at ${dossier.starCoreSites.join(", ")}`,
-  );
-}
+mkdirSync(out, { recursive: true });
+cpSync(join(here, "app"), join(out, "app"), { recursive: true });
+mkdirSync(join(out, "screenshots"), { recursive: true });
+if (existsSync(join(here, "screenshots")))
+  cpSync(join(here, "screenshots"), join(out, "screenshots"), { recursive: true });
+
+// The scorer's own caps: at most 4 screenshots, each at most 256 KiB;
+// the app tree bounded in files and bytes. buildDossier refuses an
+// entry the scorer would refuse, which is what we want here.
+writeFileSync(
+  join(out, "dossier.json"),
+  buildDossier(out, {
+    text_max_bytes: 163840,
+    screenshots: { max: 4, max_bytes: 262144 },
+    app_max_files: 993,
+    app_max_bytes: 16777216,
+  }),
+);
+
+const landable = SECTOR_CHART.filter((p) => p.landable).length;
+const coreSites = SECTOR_CHART.filter((p) => p.hasStarCore).map((p) => p.name);
+console.log(
+  `STARDRAFT handed in: ${SECTOR_CHART.length} POIs, ${landable} landable worlds, ` +
+    `cores at ${coreSites.join(", ")} -> ${join(out, "dossier.json")}`,
+);
